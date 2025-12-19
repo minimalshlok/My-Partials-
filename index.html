@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gesture 3D Particles</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: sans-serif; }
+        canvas { display: block; }
+        #ui { position: absolute; top: 20px; left: 20px; z-index: 10; display: flex; gap: 10px; }
+        button { 
+            padding: 10px 15px; cursor: pointer; background: rgba(255,255,255,0.1); 
+            color: white; border: 1px solid white; border-radius: 5px; transition: 0.3s;
+        }
+        button:hover { background: white; color: black; }
+        #status { position: absolute; bottom: 20px; left: 20px; color: #555; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <button onclick="setTemplate('sphere')">Sphere</button>
+        <button onclick="setTemplate('heart')">Heart</button>
+        <button onclick="setTemplate('saturn')">Saturn</button>
+        <button onclick="setTemplate('fireworks')">Fireworks</button>
+    </div>
+    <div id="status">Waiting for webcam...</div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        // --- THREE.JS SETUP ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        camera.position.z = 30;
+
+        // Particle System variables
+        const count = 8000;
+        const geometry = new THREE.BufferGeometry();
+        const positions = new Float32Array(count * 3);
+        const targetPositions = new Float32Array(count * 3);
+        const colors = new Float32Array(count * 3);
+        const colorObj = new THREE.Color();
+
+        for (let i = 0; i < count * 3; i++) {
+            positions[i] = (Math.random() - 0.5) * 50;
+            colors[i] = Math.random();
+        }
+
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+        const material = new THREE.PointsMaterial({
+            size: 0.15,
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.8,
+            blending: THREE.AdditiveBlending
+        });
+
+        const points = new THREE.Points(geometry, material);
+        scene.add(points);
+
+        // --- GESTURE & INTERACTION STATE ---
+        let scale = 1;
+        let targetX = 0, targetY = 0;
+        let currentTemplate = 'sphere';
+
+        // --- TEMPLATE MATH ---
+        function setTemplate(type) {
+            currentTemplate = type;
+            const pos = geometry.attributes.position.array;
+            const cols = geometry.attributes.color.array;
+
+            for (let i = 0; i < count; i++) {
+                let x, y, z;
+                if (type === 'heart') {
+                    const t = Math.random() * Math.PI * 2;
+                    x = 16 * Math.pow(Math.sin(t), 3);
+                    y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+                    z = (Math.random() - 0.5) * 5;
+                    colorObj.setHSL(0, 0.8, 0.5); // Red
+                } else if (type === 'saturn') {
+                    if (i % 2 === 0) { // Planet
+                        const phi = Math.acos(-1 + (2 * i) / count);
+                        const theta = Math.sqrt(count * Math.PI) * phi;
+                        x = 8 * Math.cos(theta) * Math.sin(phi);
+                        y = 8 * Math.sin(theta) * Math.sin(phi);
+                        z = 8 * Math.cos(phi);
+                        colorObj.setHSL(0.1, 0.6, 0.5);
+                    } else { // Rings
+                        const angle = Math.random() * Math.PI * 2;
+                        const radius = 12 + Math.random() * 5;
+                        x = Math.cos(angle) * radius;
+                        y = Math.sin(angle) * radius * 0.3;
+                        z = Math.sin(angle) * radius;
+                        colorObj.setHSL(0.6, 0.3, 0.5);
+                    }
+                } else if (type === 'fireworks') {
+                    const r = Math.random() * 20;
+                    const theta = Math.random() * Math.PI * 2;
+                    const phi = Math.random() * Math.PI;
+                    x = r * Math.sin(phi) * Math.cos(theta);
+                    y = r * Math.sin(phi) * Math.sin(theta);
+                    z = r * Math.cos(phi);
+                    colorObj.setHSL(Math.random(), 1.0, 0.6);
+                } else { // Default Sphere
+                    const phi = Math.acos(-1 + (2 * i) / count);
+                    const theta = Math.sqrt(count * Math.PI) * phi;
+                    x = 10 * Math.cos(theta) * Math.sin(phi);
+                    y = 10 * Math.sin(theta) * Math.sin(phi);
+                    z = 10 * Math.cos(phi);
+                    colorObj.setHSL(0.5, 0.8, 0.5);
+                }
+
+                targetPositions[i * 3] = x;
+                targetPositions[i * 3 + 1] = y;
+                targetPositions[i * 3 + 2] = z;
+                
+                cols[i * 3] = colorObj.r;
+                cols[i * 3 + 1] = colorObj.g;
+                cols[i * 3 + 2] = colorObj.b;
+            }
+            geometry.attributes.color.needsUpdate = true;
+        }
+
+        // Initialize first template
+        setTemplate('sphere');
+
+        // --- MEDIAPIPE HANDS SETUP ---
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+
+        hands.onResults((results) => {
+            document.getElementById('status').innerText = results.multiHandLandmarks.length > 0 ? "Hand Detected" : "No Hand Detected";
+            
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                
+                // Track Index Tip (8) for position
+                targetX = (landmarks[8].x - 0.5) * -60; // Mirror and scale
+                targetY = (landmarks[8].y - 0.5) * -40;
+
+                // Distance between Thumb (4) and Index (8) for scale
+                const dx = landmarks[8].x - landmarks[4].x;
+                const dy = landmarks[8].y - landmarks[4].y;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                scale = THREE.MathUtils.lerp(scale, dist * 5, 0.1);
+            }
+        });
+
+        const videoElement = document.createElement('video');
+        const cameraUtils = new Camera(videoElement, {
+            onFrame: async () => { await hands.send({image: videoElement}); },
+            width: 640, height: 480
+        });
+        cameraUtils.start();
+
+        // --- ANIMATION LOOP ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const pos = geometry.attributes.position.array;
+            for (let i = 0; i < count; i++) {
+                // Morph to target position + apply hand scale
+                for (let j = 0; j < 3; j++) {
+                    const idx = i * 3 + j;
+                    const target = targetPositions[idx] * scale;
+                    pos[idx] += (target - pos[idx]) * 0.1; // Smooth interpolation
+                }
+            }
+            
+            // Move entire system based on hand position
+            points.position.x += (targetX - points.position.x) * 0.1;
+            points.position.y += (targetY - points.position.y) * 0.1;
+            
+            // Subtle rotation
+            points.rotation.y += 0.005;
+
+            geometry.attributes.position.needsUpdate = true;
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        // Handle Resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
